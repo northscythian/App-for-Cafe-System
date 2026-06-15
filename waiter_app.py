@@ -36,13 +36,11 @@ FALLBACK_MENU = [
 # === CSS ===
 st.markdown("""
 <style>
-    /* Базовая адаптация */
     .main .block-container {
         padding: 0.8rem !important;
         max-width: 100% !important;
     }
 
-    /* Кнопки — удобные для пальца */
     .stButton button {
         min-height: 44px !important;
         font-size: 15px !important;
@@ -54,7 +52,6 @@ st.markdown("""
         transform: scale(0.94) !important;
     }
 
-    /* Поля ввода */
     .stTextInput input,
     .stNumberInput input,
     .stTextArea textarea,
@@ -64,7 +61,6 @@ st.markdown("""
         min-height: 44px !important;
     }
 
-    /* Бейдж корзины */
     .cart-badge {
         display: inline-block;
         background: #e74c3c;
@@ -77,17 +73,6 @@ st.markdown("""
         vertical-align: middle;
     }
 
-    /* Строка блюда в корзине */
-    .cart-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 6px 0;
-        border-bottom: 1px solid rgba(150,150,150,0.2);
-        font-size: 14px;
-    }
-
-    /* Тост-уведомление */
     @keyframes toastAnim {
         0%   { opacity: 0; transform: translateX(-50%) translateY(8px); }
         15%  { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -112,26 +97,12 @@ st.markdown("""
     }
     .toast.err { background: #e74c3c; }
 
-    /* Секция подтверждения */
     .confirm-box {
         background: rgba(231,76,60,0.1);
         border: 1px solid rgba(231,76,60,0.4);
         border-radius: 12px;
         padding: 14px;
         margin-top: 10px;
-    }
-
-    /* История заказов */
-    .order-card {
-        background: rgba(100,100,100,0.07);
-        border-radius: 10px;
-        padding: 10px 14px;
-        margin-bottom: 8px;
-        font-size: 13px;
-    }
-    .order-card-header {
-        font-weight: 700;
-        margin-bottom: 4px;
     }
 
     @media (max-width: 480px) {
@@ -151,7 +122,6 @@ def show_toast(message: str, error: bool = False):
 
 @st.cache_data(ttl=300, show_spinner=False)
 def load_menu() -> pd.DataFrame:
-    """Загружает меню из Google Sheets, при ошибке — резервное меню."""
     try:
         import gspread
         from oauth2client.service_account import ServiceAccountCredentials
@@ -268,10 +238,10 @@ def build_telegram_text(order: dict) -> str:
 
 # === ИНИЦИАЛИЗАЦИЯ SESSION STATE ===
 defaults = {
-    "cart":           {},          # {dish_name: {name, price, quantity}}
+    "cart":           {},
     "waiter_name":    "",
-    "order_history":  [],          # список отправленных заказов за сессию
-    "confirm_open":   False,       # флаг окна подтверждения
+    "order_history":  [],
+    "confirm_open":   False,
 }
 for key, val in defaults.items():
     if key not in st.session_state:
@@ -285,7 +255,6 @@ cart_count = sum(v["quantity"] for v in st.session_state.cart.values())
 badge = f'<span class="cart-badge">{cart_count}</span>' if cart_count else ""
 st.markdown(f"# 👨‍🍳 Официант&nbsp;{badge}", unsafe_allow_html=True)
 
-# Имя официанта — прямо на главном экране, один раз
 if not st.session_state.waiter_name:
     name_input = st.text_input(
         "Введите ваше имя, чтобы начать работу",
@@ -295,7 +264,7 @@ if not st.session_state.waiter_name:
     if name_input:
         st.session_state.waiter_name = name_input
         st.rerun()
-    st.stop()  # не показываем остальное пока нет имени
+    st.stop()
 else:
     col_name, col_change = st.columns([5, 1])
     with col_name:
@@ -304,9 +273,51 @@ else:
         if st.button("Сменить", key="change_waiter"):
             st.session_state.waiter_name = ""
             st.session_state.cart = {}
+            st.session_state.order_history = []
+            st.session_state.confirm_open = False
             st.rerun()
 
 st.markdown("---")
+
+# =====================================================================
+# БОКОВАЯ ПАНЕЛЬ СО СТАТИСТИКОЙ
+# =====================================================================
+with st.sidebar:
+    st.markdown("### 🍕 Информация")
+    st.markdown(f"**Официант:** {st.session_state.waiter_name}")
+    st.markdown("---")
+    st.markdown("**📖 Инструкция:**")
+    st.markdown("1️⃣ Выберите блюда из меню")
+    st.markdown("2️⃣ Укажите столик")
+    st.markdown("3️⃣ Нажмите «Отправить заказ»")
+    st.markdown("---")
+    
+    # ===== СТАТИСТИКА ЗА СМЕНУ =====
+    st.markdown("### 📊 Статистика за смену")
+    
+    history = st.session_state.order_history
+    if history:
+        total_orders = len(history)
+        total_revenue = sum(o["total"] for o in history)
+        
+        col1, col2 = st.columns(2)
+        with col1:
+            st.metric("📋 Заказов", total_orders)
+        with col2:
+            st.metric("💰 Выручка", f"{total_revenue:,} ₸")
+        
+        avg_check = total_revenue // total_orders if total_orders > 0 else 0
+        st.caption(f"📈 Средний чек: {avg_check:,} ₸")
+        
+        # Кнопка завершения смены
+        if st.button("✅ Завершить смену", use_container_width=True):
+            st.session_state.order_history = []
+            st.session_state.cart = {}
+            st.session_state.confirm_open = False
+            st.rerun()
+    else:
+        st.info("⏳ Нет заказов за смену")
+
 
 # =====================================================================
 # ОСНОВНОЙ МАКЕТ
@@ -341,7 +352,6 @@ with col_menu:
                 st.info("Нет блюд в этой категории")
                 continue
 
-            # Используем tab_idx вместо i для уникальности ключей
             cols = st.columns(3)
             for item_idx, (_, row) in enumerate(items.iterrows()):
                 dish  = row["Блюдо"]
@@ -410,7 +420,6 @@ with col_cart:
             with c_info:
                 st.markdown(f"**{item['name']}**  \n{item['price']:,} ₸")
             with c_qty:
-                # Прямой ввод количества
                 new_qty = st.number_input(
                     "",
                     min_value=0,
@@ -436,7 +445,6 @@ with col_cart:
         st.markdown("---")
         st.markdown(f"### 💰 {total:,} ₸")
 
-        # Очистить корзину
         if st.button("🗑 Очистить всё", use_container_width=True):
             st.session_state.cart = {}
             st.session_state.confirm_open = False
@@ -468,7 +476,6 @@ with col_cart:
                         gs_ok  = save_order_to_google(order)
 
                     if tg_ok or gs_ok:
-                        # Сохраняем в историю сессии
                         st.session_state.order_history.append(order)
                         st.session_state.cart = {}
                         st.session_state.confirm_open = False
@@ -492,17 +499,17 @@ with col_cart:
 # =====================================================================
 if st.session_state.order_history:
     st.markdown("---")
-    with st.expander(f"📋 История за смену ({len(st.session_state.order_history)} заказов)"):
+    with st.expander(f"📋 История заказов ({len(st.session_state.order_history)} заказов)"):
         shift_total = sum(o["total"] for o in st.session_state.order_history)
-        st.markdown(f"**Итого за смену: {shift_total:,} ₸**")
+        st.markdown(f"**💰 Итого за смену: {shift_total:,} ₸**")
+        st.markdown(f"**📋 Всего заказов: {len(st.session_state.order_history)}**")
         for o in reversed(st.session_state.order_history):
             st.markdown(
-                f'<div class="order-card">'
-                f'<div class="order-card-header">#{o["id"]} · Стол {o["table"]} · {o["time"]}</div>'
-                f'{o["dishes_text"]}<br>'
-                f'<b>{o["total"]:,} ₸</b> · {o["payment"]}'
-                f'{"  · 📝 " + o["comment"] if o["comment"] else ""}'
-                f'</div>',
+                f'**#{o["id"]}** · Стол {o["table"]} · {o["time"]}  \n'
+                f'{o["dishes_text"]}  \n'
+                f'💰 {o["total"]:,} ₸ · {o["payment"]}'
+                f'{" · 📝 " + o["comment"] if o["comment"] else ""}'
+                f'  \n---',
                 unsafe_allow_html=True,
             )
 
